@@ -15,6 +15,17 @@ ALLERGEN_WORDS = {
     "crab": ["shellfish"],
 }
 
+DIET_WORDS = {"vegetarian": "veg", "non-veg": "nonveg", "non veg": "nonveg",
+              "non-vegetarian": "nonveg", "egg": "eggetarian"}
+
+
+def clean_diet(word):
+    word = word.strip().lower()
+    word = DIET_WORDS.get(word, word)
+    if word not in DIETS:
+        raise ValueError(f"Unknown diet '{word}'. Choose from: {', '.join(DIETS)}")
+    return word
+
 
 def clean_allergens(words):
     """Turn user words into our allergen names. Rejects any we have no data on."""
