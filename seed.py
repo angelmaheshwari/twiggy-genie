@@ -1,4 +1,4 @@
-"""Loads the dataset into the database. Run once: python seed.py"""
+"""Loads the dataset into the database. Safe to run again: python seed.py"""
 import json
 from pathlib import Path
 
@@ -14,26 +14,30 @@ def seed():
     # The database stores allergens as text, so join each list: "dairy;gluten"
     for dish in dishes:
         dish["allergens"] = ";".join(dish["allergens"])
+        dish["jain_friendly"] = int(dish["jain_friendly"])  # True/False -> 1/0
+    for restaurant in restaurants:
+        restaurant["is_open"] = int(restaurant["is_open"])
 
-    conn = db.connect()
-    conn.executescript(db.SCHEMA)
-    with conn:  # save everything, or nothing if there is an error
+    db.create_tables()
+    with db.transaction() as conn:
         conn.executemany(
-            """INSERT OR REPLACE INTO restaurants VALUES
+            """INSERT INTO restaurants VALUES
                (:id, :name, :city, :cuisine, :description, :lat, :lng,
-                :rating, :open_hours, :is_open, :price_band)""",
+                :rating, :open_hours, :is_open, :price_band)
+               ON CONFLICT DO NOTHING""",
             restaurants,
         )
         conn.executemany(
-            """INSERT OR REPLACE INTO dishes VALUES
+            """INSERT INTO dishes VALUES
                (:id, :restaurant_id, :name, :veg_type, :jain_friendly,
-                :spice_level, :allergens, :price, :prep_minutes, :rating)""",
+                :spice_level, :allergens, :price, :prep_minutes, :rating)
+               ON CONFLICT DO NOTHING""",
             dishes,
         )
-    conn.close()
     return len(restaurants), len(dishes)
 
 
 if __name__ == "__main__":
     r, d = seed()
-    print(f"Loaded {r} restaurants and {d} dishes")
+    place = "Postgres" if db.DATABASE_URL else "SQLite"
+    print(f"Loaded {r} restaurants and {d} dishes into {place}")

@@ -1,9 +1,17 @@
-"""Database: creates the tables and opens connections."""
+"""Database: SQLite on a laptop, Postgres (Neon) when DATABASE_URL is set."""
+import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+load_dotenv()  # reads secrets from the .env file, if there is one
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 DB_PATH = Path(__file__).parent / "twiggy.db"
+PG_SCHEMA = "public"  # the tests switch this, so they never touch real data
+_pool = None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS restaurants (
@@ -12,9 +20,9 @@ CREATE TABLE IF NOT EXISTS restaurants (
     city        TEXT NOT NULL,
     cuisine     TEXT NOT NULL,
     description TEXT NOT NULL,      -- untrusted text: never sent to the AI
-    lat         REAL NOT NULL,
-    lng         REAL NOT NULL,
-    rating      REAL NOT NULL,
+    lat         DOUBLE PRECISION NOT NULL,
+    lng         DOUBLE PRECISION NOT NULL,
+    rating      DOUBLE PRECISION NOT NULL,
     open_hours  TEXT NOT NULL,
     is_open     INTEGER NOT NULL,   -- 1 = open, 0 = closed
     price_band  INTEGER NOT NULL
@@ -29,7 +37,7 @@ CREATE TABLE IF NOT EXISTS dishes (
     allergens     TEXT NOT NULL,    -- separated by ';', for example 'dairy;gluten'
     price         INTEGER NOT NULL, -- rupees
     prep_minutes  INTEGER NOT NULL,
-    rating        REAL NOT NULL
+    rating        DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS dishes_by_restaurant ON dishes(restaurant_id);
 CREATE INDEX IF NOT EXISTS restaurants_by_city ON restaurants(city);
@@ -43,13 +51,13 @@ CREATE TABLE IF NOT EXISTS users (
     budget        INTEGER NOT NULL, -- usual limit for one order, in rupees
     city          TEXT NOT NULL,
     address       TEXT NOT NULL,
-    lat           REAL NOT NULL,
-    lng           REAL NOT NULL
+    lat           DOUBLE PRECISION NOT NULL,
+    lng           DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tokens (
     token_hash TEXT PRIMARY KEY,    -- we never store the token itself
     user_id    TEXT NOT NULL REFERENCES users(id),
-    expires_at REAL NOT NULL
+    expires_at DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cart_items (
     user_id  TEXT NOT NULL REFERENCES users(id),
@@ -61,7 +69,7 @@ CREATE TABLE IF NOT EXISTS confirmations (
     id         TEXT PRIMARY KEY,
     user_id    TEXT NOT NULL REFERENCES users(id),
     snapshot   TEXT NOT NULL,       -- exactly what the user was shown
-    expires_at REAL NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL,
     used       INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS orders (
@@ -71,7 +79,7 @@ CREATE TABLE IF NOT EXISTS orders (
     total         INTEGER NOT NULL,
     address       TEXT NOT NULL,
     eta_minutes   INTEGER NOT NULL,
-    placed_at     REAL NOT NULL,
+    placed_at     DOUBLE PRECISION NOT NULL,
     cancelled     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS order_items (
@@ -86,26 +94,54 @@ CREATE INDEX IF NOT EXISTS orders_by_user ON orders(user_id);
 """
 
 
-def connect():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row  # lets us write row["name"]
-    return conn
+class PostgresConnection:
+    """Lets the same SQL run on both databases.
+
+    We write values as ? or :name (SQLite style). Postgres wants %s or %(name)s.
+    """
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    @staticmethod
+    def translate(sql):
+        sql = sql.replace("%", "%%").replace("?", "%s")
+        return re.sub(r":(\w+)", r"%(\1)s", sql)
+
+    def execute(self, sql, params=()):
+        return self.conn.execute(self.translate(sql), params)
+
+    def executemany(self, sql, rows):
+        with self.conn.cursor() as cursor:
+            cursor.executemany(self.translate(sql), rows)
 
 
-def query(sql, params=()):
-    """Run a SELECT and return a list of dictionaries."""
-    conn = connect()
-    try:
-        return [dict(row) for row in conn.execute(sql, params)]
-    finally:
-        conn.close()
+def postgres_pool():
+    """Keep a few connections open, because opening one each time is slow."""
+    global _pool
+    if _pool is None:
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+        _pool = ConnectionPool(
+            DATABASE_URL, min_size=1, max_size=8, open=True,
+            check=ConnectionPool.check_connection,  # replace connections that dropped
+            kwargs={"row_factory": dict_row, "prepare_threshold": None})
+    return _pool
 
 
 @contextmanager
 def transaction():
     """A group of changes that all succeed together or are all undone."""
-    conn = connect()
-    conn.isolation_level = None  # we control the start and end ourselves
+    if DATABASE_URL:
+        with postgres_pool().connection() as conn:  # commits, or undoes on error
+            if PG_SCHEMA != "public":
+                conn.execute(f"SET LOCAL search_path TO {PG_SCHEMA}")
+            yield PostgresConnection(conn)
+        return
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row  # lets us write row["name"]
+    conn.isolation_level = None     # we control the start and end ourselves
     try:
         conn.execute("BEGIN IMMEDIATE")
         yield conn
@@ -116,3 +152,17 @@ def transaction():
         raise
     finally:
         conn.close()
+
+
+def query(sql, params=()):
+    """Run a SELECT and return a list of dictionaries."""
+    with transaction() as conn:
+        return [dict(row) for row in conn.execute(sql, params)]
+
+
+def create_tables():
+    statements = re.sub(r"--.*", "", SCHEMA).split(";")  # drop comments, then split
+    with transaction() as conn:
+        for statement in statements:
+            if statement.strip():
+                conn.execute(statement)
