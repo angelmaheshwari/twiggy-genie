@@ -91,6 +91,10 @@ CREATE TABLE IF NOT EXISTS order_items (
     quantity INTEGER NOT NULL,
     PRIMARY KEY (order_id, dish_id)
 );
+CREATE TABLE IF NOT EXISTS chats (
+    user_id  TEXT PRIMARY KEY REFERENCES users(id),
+    messages TEXT NOT NULL          -- the conversation with Genie, as JSON
+);
 CREATE INDEX IF NOT EXISTS orders_by_user ON orders(user_id);
 """
 

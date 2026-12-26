@@ -170,7 +170,7 @@ DishId = Annotated[str, Field(description="For example D0001")]
 @server.tool()
 async def search_restaurants(
     query: Annotated[str, Field(description="Words from a dish or restaurant name, like 'paneer biryani'. Leave empty and use the filters for vague requests")] = "",
-    cuisine: Annotated[Literal["", "North Indian", "South Indian", "Chinese", "Biryani", "Street Food", "Healthy", "Seafood", "Desserts"], Field(description="Leave empty for any")] = "",
+    cuisine: Annotated[Literal["North Indian", "South Indian", "Chinese", "Biryani", "Street Food", "Healthy", "Seafood", "Desserts"] | None, Field(description="Leave out for any")] = None,
     max_price: Annotated[int | None, Field(description="Highest price of one dish, in rupees")] = None,
     min_rating: Annotated[float | None, Field(description="Lowest restaurant rating")] = None,
     max_eta_minutes: Annotated[int | None, Field(description="Latest arrival, in minutes from now")] = None,
@@ -182,8 +182,8 @@ async def search_restaurants(
     def search(user):
         diet = "veg" if veg_only and user["diet"] in ("nonveg", "eggetarian") else user["diet"]
         found = catalog.search(
-            user["city"], diet, accounts.user_allergens(user), query, cuisine, max_price,
-            min_rating, max_eta_minutes, min_spice, max_spice, user["lat"], user["lng"])
+            user["city"], diet, accounts.user_allergens(user), query, cuisine or "", max_price,
+            min_rating, max_eta_minutes, min_spice, max_spice, user["lat"], user["lng"], limit=6)
         if found:
             message = f"Showing {len(found)} restaurants. Every dish listed fits the user's profile."
         elif closed := catalog.closed_match(user["city"], query):

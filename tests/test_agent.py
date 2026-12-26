@@ -1,0 +1,54 @@
+"""Tests Genie's own rules, without calling the real AI model."""
+import asyncio
+import json
+
+import pytest
+
+import agent
+
+PREVIEW = json.dumps({"total": 300, "confirmation_id": "CONF-1"})
+
+
+def talk(*messages):
+    return [{"role": role, "content": text} for role, text in messages]
+
+
+@pytest.mark.parametrize("answer, allowed", [
+    ("yes", True), ("Yes, place the order", True), ("haan kar do", True), ("ok go ahead", True),
+    ("no", False), ("yes but make it two", False), ("what's in it?", False), ("nahi", False),
+])
+def test_order_needs_a_clear_yes(answer, allowed):
+    messages = talk(("user", "biryani"), ("tool", PREVIEW), ("assistant", "Place it?"), ("user", answer))
+    problem = agent.order_problem(messages, {"confirmation_id": "CONF-1"})
+    assert (problem is None) == allowed
+
+
+def test_cannot_preview_and_place_in_one_turn():
+    messages = talk(("user", "yes just order biryani"), ("tool", PREVIEW))
+    assert "hasn't seen" in agent.order_problem(messages, {"confirmation_id": "CONF-1"})
+
+
+def test_warnings_must_be_asked_twice():
+    messages = talk(("user", "party food"), ("tool", PREVIEW), ("user", "yes"))
+    arguments = {"confirmation_id": "CONF-1", "accept_warnings": True}
+    assert "twice" in agent.order_problem(messages, arguments)
+    refused = json.dumps({"error": "Ask the user to confirm again: ₹3000", "confirmation_id": "CONF-1"})
+    messages += talk(("tool", refused), ("assistant", "Sure?"), ("user", "yes"))
+    assert agent.order_problem(messages, arguments) is None
+
+
+def test_streamed_pieces_are_joined():
+    class Response:
+        async def aiter_lines(self):
+            for delta in ({"content": "Hel"}, {"content": "lo"},
+                          {"tool_calls": [{"index": 0, "id": "a", "extra_content": {"google": 1},
+                                           "function": {"name": "view_cart", "arguments": '{"a"'}}]},
+                          {"tool_calls": [{"index": 0, "function": {"arguments": ": 1}"}}]}):
+                yield "data: " + json.dumps({"choices": [{"delta": delta}]})
+            yield "data: [DONE]"
+    events = []
+    message, _ = asyncio.run(agent.read_stream(Response(), events.append))
+    assert message["content"] == "Hello" and len(events) == 2
+    call = message["tool_calls"][0]
+    assert json.loads(call["function"]["arguments"]) == {"a": 1}
+    assert call["extra_content"] == {"google": 1}

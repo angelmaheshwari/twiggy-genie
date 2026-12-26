@@ -1,13 +1,19 @@
 """The web server: turns web addresses into function calls."""
+import asyncio
+import json
+import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from starlette.routing import Route
 
 import accounts
+import agent
 import catalog
 import mcp_server
 import orders
@@ -66,6 +72,10 @@ class CartItem(BaseModel):
     quantity: int = 1
 
 
+class ChatMessage(BaseModel):
+    text: str
+
+
 class PlaceOrder(BaseModel):
     confirmation_id: str
     accept_warnings: bool = False
@@ -75,6 +85,11 @@ class PlaceOrder(BaseModel):
 
 @app.get("/")
 def home():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+
+@app.get("/health")
+def health():
     return {"message": "Twiggy Genie is running"}
 
 
@@ -183,3 +198,52 @@ def track_order(order_id: str, user=Depends(current_user)):
 @app.post("/api/orders/{order_id}/cancel")
 def cancel_order(order_id: str, user=Depends(current_user)):
     return orders.cancel_order(user, order_id)
+
+
+# ---------- Genie ----------
+
+@app.get("/api/chat")
+def chat_history(user=Depends(current_user)):
+    """What the user and Genie have said, without the tool calls in between."""
+    return [{"role": m["role"], "text": m["content"]} for m in agent.load_history(user)
+            if m["role"] in ("user", "assistant") and m.get("content")]
+
+
+@app.delete("/api/chat")
+def new_chat(user=Depends(current_user)):
+    agent.save_history(user, [])
+    return {"ok": True}
+
+
+@app.post("/api/chat")
+async def chat(body: ChatMessage, user=Depends(current_user),
+               credentials: HTTPAuthorizationCredentials = Depends(bearer)):
+    """Send Genie a message. Replies with one JSON event per line as things happen."""
+    text = body.text.strip()[:2000]
+    if not text:
+        raise ValueError("Type a message first")
+    history = await asyncio.to_thread(agent.load_history, user)
+    events = asyncio.Queue()
+    # Genie is an MCP client, exactly like Claude Desktop would be
+    mcp_url = f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp"
+
+    async def work():
+        try:
+            messages = await agent.run_turn(
+                mcp_url, credentials.credentials, history, text, events.put_nowait)
+            await asyncio.to_thread(agent.save_history, user, messages)
+        except agent.Busy as error:
+            events.put_nowait({"type": "error", "text": str(error)})
+        except Exception:
+            logging.exception("Chat failed")
+            events.put_nowait({"type": "error", "text": "Something went wrong. Please try again."})
+        finally:
+            events.put_nowait(None)  # tells the stream below to stop
+
+    async def stream():
+        task = asyncio.create_task(work())
+        while (event := await events.get()) is not None:
+            yield json.dumps(event) + "\n"
+        await task
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson")
