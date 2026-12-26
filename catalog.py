@@ -43,6 +43,16 @@ def public_dish(d, travel):
     }
 
 
+def words_match(text, searchable):
+    """Every word must appear. 'biryanis' also matches 'biryani'."""
+    for word in text.lower().split():
+        if len(word) > 3 and word.endswith("s"):
+            word = word[:-1]
+        if word not in searchable:
+            return False
+    return True
+
+
 def search(city, diet="nonveg", allergens=(), text="", cuisine="", max_price=None,
            min_rating=None, max_eta=None, min_spice=None, max_spice=None,
            lat=None, lng=None, limit=10):
@@ -74,9 +84,8 @@ def search(city, diet="nonveg", allergens=(), text="", cuisine="", max_price=Non
 
         matches = []
         for d in menu.get(r["id"], []):
-            # Every word must appear in the dish, restaurant or cuisine name
             searchable = f"{d['name']} {r['name']} {r['cuisine']}".lower()
-            if not all(word in searchable for word in text.lower().split()):
+            if not words_match(text, searchable):
                 continue
             if max_price is not None and d["price"] > max_price:
                 continue
@@ -93,21 +102,43 @@ def search(city, diet="nonveg", allergens=(), text="", cuisine="", max_price=Non
         if matches:
             matches.sort(key=lambda d: -d["rating"])
             results.append(public_restaurant(r) | {
-                "matching_dishes": len(matches), "top_dishes": matches[:3]})
+                "matching_dishes": len(matches), "top_dishes": matches[:5]})
 
     results.sort(key=lambda r: -r["rating"])
     return results[:limit]
 
 
-def get_menu(restaurant_id, lat=None, lng=None):
-    """Full menu of one restaurant, or None if it doesn't exist."""
+def closed_match(city, text):
+    """Name of a closed restaurant matching this text, so we can explain why."""
+    if text.strip():
+        for r in db.query("SELECT name FROM restaurants WHERE city = ? AND is_open = 0", (city,)):
+            if words_match(text, r["name"].lower()):
+                return r["name"]
+    return None
+
+
+def get_menu(restaurant_id, user=None):
+    """Full menu of one restaurant, or None if it doesn't exist.
+
+    With a user, each dish also says whether that user can order it.
+    """
     found = db.query("SELECT * FROM restaurants WHERE id = ?", (restaurant_id,))
     if not found:
         return None
     r = found[0]
-    if lat is None or lng is None:
-        lat, lng = CITY_CENTRES[r["city"]]
+    lat, lng = (user["lat"], user["lng"]) if user else CITY_CENTRES[r["city"]]
     travel = travel_minutes(r, lat, lng)
-    dishes = db.query(
-        "SELECT * FROM dishes WHERE restaurant_id = ? ORDER BY id", (restaurant_id,))
-    return public_restaurant(r) | {"dishes": [public_dish(d, travel) for d in dishes]}
+
+    dishes = []
+    for d in db.query("SELECT * FROM dishes WHERE restaurant_id = ? ORDER BY id",
+                      (restaurant_id,)):
+        dish = public_dish(d, travel)
+        if user:
+            problems = rules.dish_problems(d, user["diet"], user["allergens"].split(";"))
+            if not r["is_open"]:
+                problems.append("restaurant is closed")
+            if r["city"] != user["city"]:
+                problems.append(f"doesn't deliver to {user['city']}")
+            dish |= {"can_order": not problems, "blocked_because": problems}
+        dishes.append(dish)
+    return public_restaurant(r) | {"dishes": dishes}

@@ -1,4 +1,5 @@
 """Database: SQLite on a laptop, Postgres (Neon) when DATABASE_URL is set."""
+import atexit
 import os
 import re
 import sqlite3
@@ -126,6 +127,7 @@ def postgres_pool():
             DATABASE_URL, min_size=1, max_size=8, open=True,
             check=ConnectionPool.check_connection,  # replace connections that dropped
             kwargs={"row_factory": dict_row, "prepare_threshold": None})
+        atexit.register(_pool.close)  # close neatly when the program ends
     return _pool
 
 

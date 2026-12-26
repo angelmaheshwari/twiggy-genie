@@ -113,3 +113,12 @@ def update_profile(user, profile):
                       budget = :budget, city = :city, address = :address,
                       lat = :lat, lng = :lng
                WHERE id = :id""", profile | {"id": user["id"]})
+
+
+def add_allergy(user, allergen):
+    """Add an allergy to the profile. Deliberately no way for the AI to remove one."""
+    allergens = rules.clean_allergens(user_allergens(user) + [allergen])
+    with db.transaction() as conn:
+        conn.execute("UPDATE users SET allergens = ? WHERE id = ?",
+                     (";".join(allergens), user["id"]))
+    return public_profile(user | {"allergens": ";".join(allergens)})

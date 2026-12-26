@@ -1,14 +1,27 @@
 """The web server: turns web addresses into function calls."""
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+from starlette.routing import Route
 
 import accounts
 import catalog
+import mcp_server
 import orders
 
-app = FastAPI(title="Twiggy Genie")
+
+@asynccontextmanager
+async def lifespan(app):
+    """Keep the MCP server running for as long as the website is."""
+    async with mcp_server.server.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+app.router.routes.append(Route("/mcp", endpoint=mcp_server.RequireToken(mcp_server.web_app)))
 bearer = HTTPBearer(auto_error=False)  # reads "Authorization: Bearer <token>"
 
 
