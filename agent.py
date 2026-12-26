@@ -44,7 +44,8 @@ SAFETY
 
 STYLE
 - Be warm and brief. Use ₹ for prices. No tables.
-- Reply in the user's language and script. If they write Hinglish, reply in Hinglish."""
+- Reply in English by default, even though the users are in India.
+- Switch only if the user's own words are Hindi: "kuch teekha khilao" gets Hinglish in Latin letters, and Devanagari gets Devanagari. Dish names like "masala dosa" don't count as Hindi."""
 
 
 class Busy(Exception):
@@ -124,7 +125,7 @@ async def ask_model(http, messages, tools, emit):
                 print(f"{model}: error {response.status_code}: {error}")
                 continue  # try the next model
             return await read_stream(response, emit)
-    raise Busy("Genie is busy right now. Please try again in a minute.")
+    raise Busy("No model is available")
 
 
 async def read_stream(response, emit):
@@ -175,6 +176,16 @@ async def run_turn(mcp_url, token, history, text, emit):
 
     emit(event) is called as things happen, so the web page can show them live.
     """
+    try:
+        return await talk(mcp_url, token, history, text, emit)
+    except ExceptionGroup as group:
+        # The MCP connection wraps errors in a group, so look inside for ours
+        if group.subgroup(Busy):
+            raise Busy("Genie is busy right now. Please try again in a minute.") from group
+        raise
+
+
+async def talk(mcp_url, token, history, text, emit):
     messages = history + [{"role": "user", "content": text}]
     llm_headers = {"Authorization": f"Bearer {os.getenv('GEMINI_API_KEY', '')}"}
     mcp_headers = {"Authorization": f"Bearer {token}"}

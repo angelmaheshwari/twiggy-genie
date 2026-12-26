@@ -1,0 +1,104 @@
+# Twiggy Genie
+
+Order food from any AI assistant, over MCP. Built for India AI Open, Round 2 (AI Engineer, Build).
+
+**Live app:** https://twiggy-genie-yxw2.onrender.com
+**MCP endpoint:** `https://twiggy-genie-yxw2.onrender.com/mcp`
+
+Tell Genie "something spicy under ₹300 in 30 minutes, no peanuts". It finds food that fits your
+diet, allergies and budget, shows you a preview, and orders only after you say yes.
+
+There are three parts, in one Python app:
+
+1. **Commerce API** (`/api`): restaurants, menus, carts, orders and an order-status simulator.
+2. **MCP server** (`/mcp`): 12 tools any MCP client can use, with a token for each user.
+3. **Genie** (`/`): a chat website whose agent uses those same MCP tools.
+
+How it fits together, and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Get a test token
+
+```bash
+curl -X POST https://twiggy-genie-yxw2.onrender.com/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+This creates a new user and returns `{"token": "..."}`. Send it as `Authorization: Bearer <token>`.
+
+- `diet`: `veg`, `jain`, `eggetarian` or `nonveg`
+- `allergens`: `dairy`, `gluten`, `soy`, `peanut`, `tree_nut`, `egg`, `shellfish`
+- `city`: Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune
+
+## Connect an MCP client
+
+**MCP Inspector:** run `npx @modelcontextprotocol/inspector`, choose *Streamable HTTP*, enter the
+endpoint above, and add an `Authorization` header with the value `Bearer <token>`.
+
+**Cursor:** add this to `mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://twiggy-genie-yxw2.onrender.com/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Open restaurants with dishes that are safe for this user |
+| `get_menu` | Every dish, and whether this user can order it |
+| `add_to_cart`, `update_cart_item`, `clear_cart`, `view_cart` | Manage the cart |
+| `preview_order` | The final order and a confirmation id |
+| `place_order` | Needs that confirmation id |
+| `track_order`, `cancel_order` | After ordering |
+| `get_profile`, `add_allergy` | See the profile, or make it stricter |
+
+## Evals
+
+`evals/run.py` plays the sample intents from start to finish with the real model, using a new user
+each time. When there is a preview, it answers "yes" and checks that the order goes through.
+Grading is plain code that checks every dish against the original dataset. No AI is used to grade.
+
+```bash
+python evals/run.py --url https://twiggy-genie-yxw2.onrender.com
+```
+
+<!-- evals start -->
+Not run yet.
+<!-- evals end -->
+
+Full conversations are in `evals/results.json`.
+
+## Run it yourself
+
+Needs Python 3.14.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+echo 'GEMINI_API_KEY="your key"' > .env    # free from aistudio.google.com
+python seed.py                             # loads the dataset
+fastapi dev main.py                        # http://127.0.0.1:8000
+```
+
+Without `DATABASE_URL` it uses a local SQLite file. Set `DATABASE_URL` in `.env` to use Postgres.
+
+```bash
+python -m pytest                    # all tests, on a temporary SQLite file
+TEST_POSTGRES=1 python -m pytest    # the same tests on your Postgres
+```
+
+## Limits and assumptions
+
+- **Closed restaurants:** `is_open` in the dataset decides. `open_hours` is only shown.
+- **Delivery time:** prep time plus straight-line distance × 1.3 at 25 km/h. Without coordinates,
+  the user is placed at the city centre.
+- **One restaurant per order, and no delivery fee.**
+- **Order status is sped up:** delivered after 4 minutes. Cancelling works for the first minute.
+- **Allergies we have no data for are refused, not guessed.** Fish, for example, isn't labelled in the dataset.
+- **Voice** needs a browser with speech recognition, such as Chrome.

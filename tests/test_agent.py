@@ -52,3 +52,11 @@ def test_streamed_pieces_are_joined():
     call = message["tool_calls"][0]
     assert json.loads(call["function"]["arguments"]) == {"a": 1}
     assert call["extra_content"] == {"google": 1}
+
+
+def test_busy_model_gives_a_clear_message(monkeypatch):
+    async def fail(*args):
+        raise ExceptionGroup("from the connection", [agent.Busy("inside")])
+    monkeypatch.setattr(agent, "talk", fail)
+    with pytest.raises(agent.Busy, match="try again in a minute"):
+        asyncio.run(agent.run_turn("", "", [], "hi", print))
