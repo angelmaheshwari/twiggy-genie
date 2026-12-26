@@ -112,7 +112,7 @@ const $ = id => document.getElementById(id);
 const show = (id, yes) => { $(id).hidden = !yes; };
 const ALLERGIES = { dairy:"Dairy", gluten:"Gluten", soy:"Soy", peanut:"Peanut", tree_nut:"Tree nuts", egg:"Egg", shellfish:"Shellfish" };
 const STATUSES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
-const IDEAS = ["Something spicy under ₹300 that arrives in 30 minutes", "A light healthy lunch", "Biryani for two", "Kuch meetha khilao under ₹200"];
+const IDEAS = ["Something spicy under ₹300 that arrives in 30 minutes", "Two plates of something with paneer", "A mild dinner, nothing spicy", "Kuch meetha khilao under ₹200"];
 let token = localStorage.getItem("token");
 let mode = "signup";   // signup, login or profile
 let busy = false;

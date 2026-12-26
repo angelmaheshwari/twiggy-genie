@@ -211,7 +211,9 @@ def chat_history(user=Depends(current_user)):
 
 @app.delete("/api/chat")
 def new_chat(user=Depends(current_user)):
+    """Start again, with an empty cart."""
     agent.save_history(user, [])
+    orders.clear_cart(user)
     return {"ok": True}
 
 

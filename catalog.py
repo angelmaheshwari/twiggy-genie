@@ -75,6 +75,7 @@ def search(city, diet="nonveg", allergens=(), text="", cuisine="", max_price=Non
         menu.setdefault(dish["restaurant_id"], []).append(dish)
 
     results = []
+    found_by_dish = False
     for r in restaurants:
         if cuisine and cuisine.strip().lower() != r["cuisine"].lower():
             continue
@@ -84,8 +85,7 @@ def search(city, diet="nonveg", allergens=(), text="", cuisine="", max_price=Non
 
         matches = []
         for d in menu.get(r["id"], []):
-            searchable = f"{d['name']} {r['name']} {r['cuisine']}".lower()
-            if not words_match(text, searchable):
+            if not words_match(text, f"{d['name']} {r['name']} {r['cuisine']}".lower()):
                 continue
             if max_price is not None and d["price"] > max_price:
                 continue
@@ -99,13 +99,28 @@ def search(city, diet="nonveg", allergens=(), text="", cuisine="", max_price=Non
                 continue
             matches.append(public_dish(d, travel))
 
+        # "biryani" should find biryani, not desserts from "Biryani Express"
+        by_dish = [d for d in matches if words_match(text, f"{d['name']} {r['cuisine']}".lower())]
+        found_by_dish = found_by_dish or bool(by_dish)
+
         if matches:
             matches.sort(key=lambda d: -d["rating"])
             results.append(public_restaurant(r) | {
-                "matching_dishes": len(matches), "top_dishes": matches[:5]})
+                "matching_dishes": len(by_dish or matches),
+                "top_dishes": (by_dish or matches)[:5]} | {"_by_dish": bool(by_dish)})
 
+    # Restaurants that only match by their own name are used if no dish matches
+    results = [r for r in results if r.pop("_by_dish") or not found_by_dish]
     results.sort(key=lambda r: -r["rating"])
     return results[:limit]
+
+
+def cuisines_in(city):
+    """What kinds of food are open in this city, so the AI can offer something real."""
+    rows = db.query(
+        "SELECT DISTINCT cuisine FROM restaurants WHERE city = ? AND is_open = 1 ORDER BY cuisine",
+        (city,))
+    return [r["cuisine"] for r in rows]
 
 
 def closed_match(city, text):

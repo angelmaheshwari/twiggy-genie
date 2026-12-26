@@ -184,13 +184,19 @@ async def search_restaurants(
         found = catalog.search(
             user["city"], diet, accounts.user_allergens(user), query, cuisine or "", max_price,
             min_rating, max_eta_minutes, min_spice, max_spice, user["lat"], user["lng"], limit=6)
-        if found:
-            message = f"Showing {len(found)} restaurants. Every dish listed fits the user's profile."
+        here = ", ".join(catalog.cuisines_in(user["city"]))
+        if found and any(catalog.words_match(query, f"{d['name']} {r['cuisine']}".lower())
+                         for r in found for d in r["top_dishes"]):
+            message = "Every dish listed fits the user's profile. No need to search again."
+        elif found:
+            message = (f"No dish in {user['city']} is called '{query}'. These restaurants only "
+                       f"have it in their name. Cuisines available here: {here}.")
         elif closed := catalog.closed_match(user["city"], query):
             message = f"{closed} is closed. Offer the user something else."
         else:
-            message = ("Nothing in this city matches the request and the user's diet and "
-                       "allergies. Tell the user, and offer to change one filter.")
+            message = (f"Nothing in {user['city']} matches this and the user's diet and allergies. "
+                       f"Cuisines available here: {here}. Tell the user and offer one of these, "
+                       "or a change to one limit.")
         return {"restaurants": found, "message": message}
     return SearchResults(**await run(search))
 
@@ -211,7 +217,7 @@ async def get_menu(
 @server.tool()
 async def add_to_cart(
     dish_id: DishId,
-    quantity: Annotated[int, Field(ge=1, le=orders.MAX_QUANTITY, description="How many to add")] = 1,
+    quantity: Annotated[int, Field(ge=1, le=orders.MAX_QUANTITY, description="How many to add. 1 unless the user asked for more")] = 1,
 ) -> Cart:
     """Add a dish to the cart, on top of any already there. Unsafe dishes are refused."""
     return Cart(**await run(orders.add_to_cart, dish_id, quantity))

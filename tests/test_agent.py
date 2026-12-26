@@ -60,3 +60,29 @@ def test_busy_model_gives_a_clear_message(monkeypatch):
     monkeypatch.setattr(agent, "talk", fail)
     with pytest.raises(agent.Busy, match="try again in a minute"):
         asyncio.run(agent.run_turn("", "", [], "hi", print))
+
+
+@pytest.mark.parametrize("text, limit", [
+    ("something spicy under ₹300 that arrives in 30 minutes", 300),
+    ("kuch meetha khilao under ₹200", 200), ("300 ke andar kuch teekha", 300),
+    ("dinner below Rs. 1,200", 1200), ("a dessert under 150", 150),
+    ("something within 30 minutes", None), ("under 45 min please", None),
+    ("order 10 paneer biryanis", None), ("make it two", None),
+])
+def test_limit_is_read_from_the_users_words(text, limit):
+    assert agent.order_limit(text) == limit
+
+
+def test_preview_above_the_users_limit_is_refused():
+    class Result:
+        is_error, structured_content = False, {"total": 248}
+
+    class Mcp:
+        async def call_tool(self, name, arguments):
+            return Result()
+
+    def preview(text):
+        return asyncio.run(agent.run_tool(Mcp(), talk(("user", text)), "preview_order", {}))
+    worked, result = preview("kuch meetha khilao under ₹200")
+    assert not worked and "at most ₹200" in result["error"]
+    assert preview("kuch meetha khilao")[0]

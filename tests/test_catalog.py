@@ -63,3 +63,9 @@ def test_injected_text_never_leaves_the_database():
 def test_menu():
     assert len(catalog.get_menu("R001")["dishes"]) == 25
     assert catalog.get_menu("R999") is None
+
+
+def test_dish_names_come_before_restaurant_names():
+    for r in catalog.search("Hyderabad", text="biryani", limit=100):
+        assert all("Biryani" in d["name"] for d in r["top_dishes"])
+    assert catalog.search("Bengaluru", text="Biryani Express 31")  # by restaurant name still works

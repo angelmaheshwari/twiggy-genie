@@ -26,14 +26,16 @@ Use the tools for every fact about food, prices, carts and orders. Never invent 
 ASK OR ACT
 - Act straight away if the user gave you anything to search with: a dish, cuisine, restaurant, price, time, spice, or a kind of meal like "light lunch" or "dessert".
 - Ask exactly ONE short question, and use no tools, if there is nothing to search with ("something nice", "I'm hungry").
-- If the user refers to something that isn't there ("make it two" with an empty cart and no dish discussed), ask what they would like. Check view_cart if unsure.
+- If the user refers to something that isn't there ("make it two" with an empty cart and no dish discussed), ask what they would like. The cart at the start of this turn is shown below.
 
 ORDERING
-1. search_restaurants with the user's limits as filters. A limit like "under 300" is for the whole order.
-2. Choose the best match, add_to_cart (for two people, quantity 2), then preview_order.
-3. The app shows the preview as a card. Say in one or two sentences what you chose and why, and ask if you should place the order. Then stop.
+1. Call search_restaurants once, with the user's limits as filters. Search again only if it finds nothing useful.
+2. Choose ONE dish and add_to_cart. Quantity is 1, unless the user gives a number of pieces or people.
+   A limit like "under 300" covers the whole order. Otherwise stay within the user's budget.
+3. Call preview_order. The app shows it as a card. Say in one or two sentences what you chose and why, and ask if you should place the order.
 4. Call place_order only after the user says yes to that preview.
 5. If the preview has warnings, tell the user. If place_order says to confirm again, ask again, and set accept_warnings only after they say yes again.
+- If the cart holds something from an earlier request that the user hasn't asked to keep, use clear_cart before adding.
 - To change a quantity or remove a dish use update_cart_item. To swap a dish, remove the old one and add the new one. Preview again after every change.
 - A cart holds food from one restaurant. To switch, use clear_cart first.
 
@@ -100,6 +102,21 @@ def order_problem(messages, arguments):
     return None
 
 
+# ---------- Guardrail: the limit in the user's own words ----------
+
+AMOUNT = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*)\s*(?:₹|rs\.?|rupees|rupaye|bucks)?"
+NOT_TIME = r"(?!\s*(?:-\s*)?(?:min|hour|hr|km|people|log\b))"
+LIMIT = re.compile(
+    rf"\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|at most)\s*{AMOUNT}\b{NOT_TIME}"
+    rf"|{AMOUNT}\s*(?:ke andar|ke under|se kam|tak\b|ke neeche|or less|max\b)", re.I)
+
+
+def order_limit(text):
+    """The most the user said they'd pay in this message, in rupees, or None."""
+    found = LIMIT.search(text)
+    return int((found[1] or found[2]).replace(",", "")) if found else None
+
+
 # ---------- Talking to the model ----------
 
 def simple_schema(schema):
@@ -114,11 +131,16 @@ def simple_schema(schema):
     return keep
 
 
-async def ask_model(http, messages, tools, emit):
-    """Stream one reply. Returns the finished message and the tokens used."""
+async def ask_model(http, messages, tools, emit, must_talk=False):
+    """Stream one reply. Returns the finished message and the tokens used.
+
+    must_talk means the model has to answer in words now, not call a tool.
+    """
     for model in MODELS:
         body = {"model": model.strip(), "messages": messages, "tools": tools, "stream": True,
                 "stream_options": {"include_usage": True}, "temperature": 0.2}
+        if must_talk:
+            body["tool_choice"] = "none"
         async with http.stream("POST", f"{LLM_URL}/chat/completions", json=body) as response:
             if response.status_code != 200:
                 error = (await response.aread()).decode()[:500]
@@ -168,6 +190,12 @@ async def run_tool(mcp, messages, name, arguments):
     result = await mcp.call_tool(name, arguments)
     if result.is_error:
         return False, {"error": result.content[0].text, **arguments}
+    if name == "preview_order":
+        latest = [m["content"] for m in messages if m["role"] == "user"][-1]
+        limit, total = order_limit(latest), result.structured_content["total"]
+        if limit and total > limit:
+            return False, {"error": f"This costs ₹{total}, but the user said at most ₹{limit}. "
+                                    "Lower the quantity or choose something cheaper, then preview again."}
     return True, result.structured_content
 
 
@@ -202,17 +230,23 @@ async def talk(mcp_url, token, history, text, emit):
                     "parameters": simple_schema(t.input_schema)}}
                  for t in (await mcp.list_tools()).tools]
         profile = (await mcp.call_tool("get_profile", {})).structured_content
-        system = {"role": "system",
-                  "content": f"{PROMPT}\n\nUSER PROFILE\n{json.dumps(profile)}"}
+        cart = (await mcp.call_tool("view_cart", {})).structured_content
+        system = {"role": "system", "content": f"{PROMPT}\n\nUSER PROFILE\n{json.dumps(profile)}"
+                                               f"\n\nCART AT THE START OF THIS TURN\n{json.dumps(cart)}"}
 
-        for _ in range(MAX_STEPS):
-            message, usage = await ask_model(llm, [system] + messages, tools, emit)
+        previewed = False  # after a preview it is the user's turn, so no more tools
+        for step in range(MAX_STEPS):
+            must_talk = previewed or step == MAX_STEPS - 1
+            message, usage = await ask_model(llm, [system] + messages, tools, emit, must_talk)
+            if must_talk:
+                message.pop("tool_calls", None)
             messages.append(message)
             emit({"type": "usage", "input": usage.get("prompt_tokens", 0),
                   "output": usage.get("completion_tokens", 0)})
             if not message.get("tool_calls"):
                 if not message["content"]:
-                    message["content"] = "Sorry, I didn't catch that. Could you say it another way?"
+                    message["content"] = ("Here's your order. Shall I place it?" if previewed else
+                                          "Sorry, I didn't catch that. Could you say it another way?")
                     emit({"type": "text", "text": message["content"]})
                 return messages
 
@@ -224,6 +258,7 @@ async def talk(mcp_url, token, history, text, emit):
                     worked, result = await run_tool(mcp, messages, name, arguments)
                 except json.JSONDecodeError:
                     arguments, worked, result = {}, False, {"error": "Invalid arguments"}
+                previewed = previewed or (worked and name == "preview_order")
                 emit({"type": "tool_end", "name": name, "ok": worked, "result": result})
                 messages.append({"role": "tool", "tool_call_id": call["id"],
                                  "content": json.dumps(result, ensure_ascii=False)})

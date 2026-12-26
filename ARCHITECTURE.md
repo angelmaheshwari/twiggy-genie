@@ -36,6 +36,8 @@ Genie pleasant to use, but every rule that protects the user is ordinary code.
 | Order the user never approved | `place_order` needs a confirmation id. Genie also checks the user's own words for a yes |
 | Hidden instructions in restaurant descriptions | Descriptions are never sent to any model or client |
 | Expensive surprise | Above ₹2,000, or over budget, `place_order` refuses until the user agrees a second time |
+| Going over a limit the user stated ("under ₹200") | `order_limit` reads the amount from the user's message, and a preview above it is refused |
+| The model carrying on after showing a preview | After a preview, Genie's model can only talk. It gets no more tools until the user replies |
 | A model removing an allergy | There is no tool for it. `add_allergy` can only make the profile stricter |
 | Reaching someone else's cart or order | Every query includes the user id, which comes from the token and never from the model |
 
