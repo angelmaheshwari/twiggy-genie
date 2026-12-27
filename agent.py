@@ -47,7 +47,7 @@ SAFETY
 STYLE
 - Be warm and brief. Use ₹ for prices. No tables.
 - Reply in English by default, even though the users are in India.
-- Switch only if the user's own words are Hindi: "kuch teekha khilao" gets Hinglish in Latin letters, and Devanagari gets Devanagari. Dish names like "masala dosa" don't count as Hindi."""
+- Switch only if the user's own words are Hindi: "kuch teekha khilao", or the same in Devanagari, gets Hinglish in Latin letters. Dish names like "masala dosa" don't count as Hindi."""
 
 
 class Busy(Exception):
@@ -249,7 +249,9 @@ async def talk(mcp_url, token, history, text, emit):
 
         hindi = is_hindi(text)
         if hindi:
-            system["content"] += "\n\nThe user is speaking Hindi. Write your whole reply in Hindi, in Devanagari script."
+            system["content"] += ("\n\nThe user is speaking Hindi. Write your whole reply in Hinglish: Hindi in Latin letters, "
+                                  "like 'Maine aapke liye Gulab Jamun choose kiya hai. Kya main order kar doon?' "
+                                  "Do not use Devanagari, and do not reply in English.")
 
         users_turn = False  # once we need the user's answer, no more tools
         for step in range(MAX_STEPS):
@@ -264,9 +266,9 @@ async def talk(mcp_url, token, history, text, emit):
                 if not message["content"]:
                     message["content"] = {
                         (True, False): "Here's your order. Shall I place it?",
-                        (True, True): "यह रहा आपका ऑर्डर। क्या मैं इसे प्लेस कर दूँ?",
+                        (True, True): "Yeh raha aapka order. Kya main ise place kar doon?",
                         (False, False): "Sorry, I didn't catch that. Could you say it another way?",
-                        (False, True): "माफ़ कीजिए, मैं समझ नहीं पाया। क्या आप इसे दूसरे तरीके से कह सकते हैं?",
+                        (False, True): "Maaf kijiye, main samajh nahi paaya. Kya aap ise doosre tareeke se keh sakte hain?",
                     }[users_turn, hindi]
                     emit({"type": "text", "text": message["content"]})
                 return messages

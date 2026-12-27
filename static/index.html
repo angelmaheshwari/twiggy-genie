@@ -285,7 +285,7 @@ async function send(text, spoken = false) {
     }
   } catch { add(el("div", "error", "The connection dropped. Please try again.")); }
   finally { thinking.remove(); busy = false; scroll(); }
-  if (spoken) speak(said);
+  if (spoken) speak(said, $("lang").value);
 }
 
 $("send").onsubmit = event => {
@@ -306,21 +306,22 @@ const VOICE_PROBLEMS = {
 // Read a reply aloud. Chrome cuts off long speech, so say one sentence at a time.
 let speaking = [];   // kept here because Chrome can stop speech it thinks is unused
 
-function speak(text) {
+function speak(text, lang) {
   if (!text || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
   const voices = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-") === lang);
-  const voice = voices.find(v => v.localService) || voices[0];   // built-in voices are steadier
-  const clean = text.replace(/₹\s*([\d,]+)/g, lang === "hi-IN" ? "$1 रुपये" : "$1 rupees")
-                    .replace(/\(?ORD-\w+\)?/g, lang === "hi-IN" ? "स्क्रीन पर" : "on your screen").replace(/[*_#\p{Extended_Pictographic}]/gu, "");
+  // Google's Hindi voice reads Hinglish best. Otherwise use one built into the computer.
+  const voice = voices.find(v => lang === "hi-IN" && v.name.includes("Google")) || voices.find(v => v.localService) || voices[0];
+  const clean = text.replace(/₹\s*([\d,]+)/g, lang === "hi-IN" ? "$1 rupaye" : "$1 rupees")
+                    .replace(/\(?ORD-\w+\)?/g, lang === "hi-IN" ? "screen par" : "on your screen").replace(/[*_#\p{Extended_Pictographic}]/gu, "");
   speaking = clean.split(/(?<=[.!?।])\s+|\n+/).map(t => t.trim()).filter(t => /[\p{L}\d]/u.test(t)).map(t => {
     const part = new SpeechSynthesisUtterance(t);
     part.lang = lang;
     if (voice) part.voice = voice;
     return part;
   });
-  speaking.forEach(part => speechSynthesis.speak(part));
+  speechSynthesis.cancel();
+  // Chrome can drop speech that starts straight after cancel, so wait a moment
+  setTimeout(() => { speechSynthesis.resume(); speaking.forEach(part => speechSynthesis.speak(part)); }, 200);
 }
 window.speechSynthesis?.getVoices();   // asks Chrome to load its voices early
 
