@@ -16,6 +16,34 @@ There are three parts, in one Python app:
 
 How it fits together, and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Test logins
+
+Password for all three: `twiggy-demo`. Orders are simulated and nothing is charged.
+
+| Email | Profile |
+|---|---|
+| `veg@twiggy.test` | Vegetarian, allergic to peanut, Bengaluru, ₹500 budget |
+| `jain@twiggy.test` | Jain, Mumbai, ₹400 budget |
+| `nonveg@twiggy.test` | Non-vegetarian, allergic to shellfish, Hyderabad, ₹2,500 budget |
+
+These are shared, so click **New chat** first. Signing up takes a few seconds if you want your own.
+
+## Feature status
+
+| | Feature | Status |
+|---|---|---|
+| M1 | Sign-up, login, profile, per-user carts and orders | Done |
+| M2 | Commerce API: search filters, delivery time, cart, order lifecycle, closed restaurants | Done |
+| M3 | MCP server with typed tools and confirmation ids, tested with MCP Inspector | Done |
+| M4 | Genie agent: multi-turn, clarifying questions, preview before every order | Done |
+| M5 | Guardrails in code | Done |
+| M6 | Evals | Done, 26 intents |
+| G1 | Streaming replies with a readable tool trace | Done |
+| G2 | Preference memory from past orders | Not built |
+| G3 | Live tracking in the chat | Partly: the side panel refreshes every 10 seconds, but nothing is pushed into the chat |
+| Bonus | Hinglish, and voice in and out | Done |
+| Bonus | Group orders, weather or time suggestions | Not built |
+
 ## Bonus features
 
 - **Hinglish:** "kuch meetha khilao under ₹200" works, and Genie replies in Hinglish.
@@ -136,8 +164,8 @@ Needs Python 3.14.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-echo 'GEMINI_API_KEY="your key"' > .env    # free from aistudio.google.com
-python seed.py                             # loads the dataset
+cp .env.example .env                       # then add your Gemini key to .env
+python seed.py                             # loads the dataset and test logins
 fastapi dev main.py                        # http://127.0.0.1:8000
 ```
 
@@ -147,6 +175,24 @@ Without `DATABASE_URL` it uses a local SQLite file. Set `DATABASE_URL` in `.env`
 python -m pytest                    # all tests, on a temporary SQLite file
 TEST_POSTGRES=1 python -m pytest    # the same tests on your Postgres
 ```
+
+## AI usage log
+
+| Where | How AI was used |
+|---|---|
+| Code, tests and documents | Written mostly by Claude, in steps, from the contest brief and my feedback |
+| Decisions | I chose Python because I can read it. Claude suggested the design and explained the trade-offs |
+| Setup and deployment | I did it myself (GitHub, Neon, Render, keys, scheduled ping), with Claude's instructions |
+| Inside the app | Gemini Flash-Lite runs the Genie agent |
+
+**How the AI's work was checked**
+
+- Automated tests, and evals graded by plain code against the original dataset.
+- I ran a full order by hand in MCP Inspector, including an allergy trap and a reused confirmation id.
+- I used the live app and reported what was wrong: replies in the wrong language, ₹248 for a "₹200" request,
+  voice stopping after a few words, and a second "yes" with no reason. Each one was then fixed.
+
+**Where AI is deliberately not used:** allergy, diet, budget and confirmation checks, and grading the evals.
 
 ## Limits and assumptions
 

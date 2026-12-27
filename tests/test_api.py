@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 import main
+import seed
 
 client = TestClient(main.app)
 
@@ -34,3 +35,11 @@ def test_sign_up_then_log_in():
     body = {"email": "a@b.com", "password": "long-password", "city": "Pune"}
     assert client.post("/api/signup", json=body).json()["token"]
     assert client.post("/api/login", json=body).json()["token"]
+
+
+def test_demo_logins_work_and_can_be_seeded_twice():
+    seed.seed_demo_users()
+    seed.seed_demo_users()
+    for email in seed.DEMO_USERS:
+        body = {"email": email, "password": seed.DEMO_PASSWORD}
+        assert client.post("/api/login", json=body).json()["token"]

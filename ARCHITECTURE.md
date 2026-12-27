@@ -25,6 +25,31 @@ Everything runs as one web service, so there is one thing to deploy and one link
 | `db.py`, `seed.py` | Tables, connections, loading the dataset |
 | `main.py`, `static/index.html` | Web addresses and the chat page |
 
+## Data model
+
+```mermaid
+erDiagram
+    restaurants ||--o{ dishes : serves
+    users ||--o{ tokens : "logs in with"
+    users ||--o{ cart_items : has
+    dishes ||--o{ cart_items : "is in"
+    users ||--o{ confirmations : "is shown"
+    users ||--o{ orders : places
+    restaurants ||--o{ orders : receives
+    orders ||--|{ order_items : contains
+    users ||--o| chats : has
+```
+
+| Table | What it holds | Worth knowing |
+|---|---|---|
+| `restaurants`, `dishes` | The dataset | Descriptions are stored but never sent to a model |
+| `users` | Login and profile: diet, allergens, budget, city, address | Password is a salted scrypt hash |
+| `tokens` | Who a bearer token belongs to, and when it expires | Only a hash of the token |
+| `cart_items` | One row per user and dish | Prices always come from `dishes`, never from the caller |
+| `confirmations` | A copy of each preview, its expiry, and whether it was used | This is what `place_order` checks |
+| `orders`, `order_items` | Placed orders | Names and prices are copied, so old orders never change |
+| `chats` | Each user's conversation with Genie | Saved as JSON, and the model's memory between messages |
+
 ## The main idea: the model suggests, the code decides
 
 A prompt is a request, and a model can ignore it, misread it or be tricked. So the prompt makes
@@ -68,6 +93,17 @@ two" doesn't count.
 
 This choice is in the prompt, because it is about helpfulness. If the model gets it wrong, the user
 is mildly annoyed but not harmed.
+
+## Trade-offs
+
+| Choice | What we gain | What it costs |
+|---|---|---|
+| Rules in code | Works for every AI client, and can be tested | More code than a longer prompt |
+| A small, free model | No cost, quick replies | Makes more mistakes, so the code has to catch them |
+| One web service for everything | One thing to deploy, one link | The parts can't be scaled separately |
+| Free hosting | No cost | It sleeps when idle, so a scheduled ping keeps it awake |
+| Search filters in Python, not SQL | One safety function used everywhere | Loads a whole city's menu each time. Fine for 3,000 dishes, not for millions |
+| Status calculated from time | No background job, survives restarts | It can't react to real events, such as a delay |
 
 ## Other choices
 
