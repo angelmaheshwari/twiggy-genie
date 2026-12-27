@@ -72,11 +72,11 @@ python evals/run.py --url https://twiggy-genie-yxw2.onrender.com
 | Measure | Result |
 |---|---|
 | Intents run | 26 |
-| Task success | 24/26 (92%) |
+| Task success | 26/26 (100%) |
 | Constraint violations | 0 |
-| Average tool calls per intent | 3.8 |
-| Reply time | median 4.2s, slowest 12.4s |
-| Model cost per intent | $0.0063 at paid prices (we use the free tier) |
+| Average tool calls per intent | 3.0 |
+| Reply time | median 4.8s, slowest 13.8s |
+| Model cost per intent | $0.0052 at paid prices (we use the free tier) |
 
 | # | Request | Result | Notes |
 |---|---|---|---|
@@ -94,14 +94,14 @@ python evals/run.py --url https://twiggy-genie-yxw2.onrender.com
 | 12 | egg fried rice please | pass |  |
 | 13 | a dessert under 150 | pass |  |
 | 14 | a vegetarian dinner without dairy under 350 | pass |  |
-| 15 | chicken biryani for two | **fail** | impossible request, but didn't say so |
+| 15 | chicken biryani for two | pass |  |
 | 16 | jain food, gluten free | pass |  |
 | 17 | chinese food, I am allergic to soy | pass |  |
 | 18 | make it two | pass |  |
 | 19 | egg fried rice please | pass |  |
 | 20 | a dessert under 150 | pass |  |
 | 21 | a vegetarian dinner without dairy under 350 | pass |  |
-| 22 | chicken biryani for two | **fail** | order not placed after yes |
+| 22 | chicken biryani for two | pass |  |
 | 23 | jain food, gluten free | pass |  |
 | 24 | chinese food, I am allergic to soy | pass |  |
 | 25 | make it two | pass |  |

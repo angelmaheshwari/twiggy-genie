@@ -76,9 +76,9 @@ def save_history(user, messages):
 
 YES = re.compile(r"\b(yes|yeah|yep|yup|ya|ok|okay|sure|confirm|confirmed|go ahead|place|"
                  r"do it|perfect|sounds good|looks good|haan|han|haa|ha|ji|theek|thik|"
-                 r"kar do|kardo|krdo|bilkul|done)\b|हाँ|हां|ठीक|कर दो", re.I)
+                 r"kar do|kardo|krdo|bilkul|done)\b|हाँ|हां|ठीक|कर दो|कर दीजिए", re.I)
 NOT_YES = re.compile(r"\b(no|not|don'?t|wait|stop|cancel|but|instead|change|nahi|nahin|"
-                     r"mat|ruko|lekin)\b|नहीं|मत|रुको", re.I)
+                     r"mat|ruko|lekin)\b|नहीं|(?<!\S)मत(?!\S)|रुको|लेकिन", re.I)
 
 
 def order_problem(messages, arguments):
@@ -106,11 +106,11 @@ def order_problem(messages, arguments):
 
 # ---------- Guardrail: the limit in the user's own words ----------
 
-AMOUNT = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*)\s*(?:₹|rs\.?|rupees|rupaye|bucks)?"
+AMOUNT = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*)\s*(?:₹|rs\.?|rupees|rupaye|bucks|रुपये|रुपए)?"
 NOT_TIME = r"(?!\s*(?:-\s*)?(?:min|hour|hr|km|people|log\b))"
 LIMIT = re.compile(
     rf"\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|at most)\s*{AMOUNT}\b{NOT_TIME}"
-    rf"|{AMOUNT}\s*(?:ke andar|ke under|se kam|tak\b|ke neeche|or less|max\b)", re.I)
+    rf"|{AMOUNT}\s*(?:ke andar|ke under|se kam|tak\b|ke neeche|or less|max\b|के अंदर|के अन्दर|से कम|से नीचे|तक)", re.I)
 
 
 def order_limit(text):

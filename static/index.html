@@ -50,6 +50,7 @@ details.step pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:220p
 #send { display:flex; gap:8px; padding:12px 20px; border-top:1px solid var(--line); background:var(--card); }
 #send input { flex:1; min-width:0; padding:11px 14px; border:1px solid #bdb3c1; border-radius:10px; }
 #mic.on { background:var(--accent); }
+#lang { width:auto; flex:none; margin:0; border:1px solid var(--line); border-radius:8px; background:var(--card); padding:0 4px; }
 
 aside { border-left:1px solid var(--line); background:var(--card); padding:20px; overflow-y:auto; }
 aside h2 { font-size:1.05rem; margin:0 0 10px; } aside section { margin-bottom:28px; }
@@ -97,6 +98,7 @@ aside h2 { font-size:1.05rem; margin:0 0 10px; } aside section { margin-bottom:2
     <div id="log" aria-live="polite"></div>
     <form id="send">
       <button type="button" id="mic" aria-label="Speak your order" title="Speak your order">🎤</button>
+      <select id="lang" aria-label="Language you speak" title="Language you speak"><option value="en-IN">EN</option><option value="hi-IN">हिं</option></select>
       <input id="text" placeholder="What would you like to eat?" aria-label="Message" autocomplete="off">
       <button class="main">Send</button>
     </form>
@@ -285,7 +287,7 @@ async function send(text, spoken = false) {
   finally { thinking.remove(); busy = false; scroll(); }
   if (spoken && said && window.speechSynthesis) {
     const voice = new SpeechSynthesisUtterance(said.replaceAll("₹", "rupees "));
-    voice.lang = "en-IN"; speechSynthesis.speak(voice);
+    voice.lang = /[\u0900-\u097F]/.test(said) ? "hi-IN" : "en-IN"; speechSynthesis.speak(voice);
   }
 }
 
@@ -298,16 +300,49 @@ $("send").onsubmit = event => {
 // ---------- Voice: speak an order, and hear the reply ----------
 
 const Listener = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (!Listener) show("mic", false);
-else $("mic").onclick = () => {
-  if (busy || $("mic").classList.contains("on")) return;
+const VOICE_PROBLEMS = {
+  "not-allowed": "The microphone is blocked. Click the icon beside the web address, allow the microphone, and try again.",
+  "service-not-allowed": "This browser doesn't allow speech recognition. Please use Chrome.",
+  "audio-capture": "No microphone was found. Check your computer's sound settings.",
+  "network": "The browser's speech service can't be reached. Check your internet, or type instead.",
+  "no-speech": "I didn't hear anything. Press the mic and speak straight away." };
+const PAUSE = 2000;   // milliseconds of silence that mean "I've finished"
+let listener = null;
+
+function voiceNote(text) { $("log").append(el("div", "error", text)); scroll(); }
+
+$("lang").value = localStorage.getItem("voice") || "en-IN";
+$("lang").onchange = () => localStorage.setItem("voice", $("lang").value);
+
+$("mic").onclick = () => {
+  if (listener) return listener.stop();           // press again to finish speaking
+  if (busy) return;
+  if (!Listener) return voiceNote("Voice needs Chrome. You can type your order instead.");
   window.speechSynthesis?.cancel();
-  const listener = new Listener();
-  listener.lang = "en-IN";
-  listener.onresult = e => send(e.results[0][0].transcript, true);
-  listener.onerror = e => { if (e.error === "not-allowed") $("log").append(el("div", "error", "Allow the microphone in your browser to speak your order.")); };
-  listener.onend = () => $("mic").classList.remove("on");
-  $("mic").classList.add("on"); listener.start();
+  let heard = "", problem = "", silence = null;
+  listener = new Listener();
+  listener.lang = $("lang").value;
+  listener.continuous = true;                     // don't stop at the first short pause
+  listener.interimResults = true;                 // show words while they are spoken
+  listener.onresult = e => {
+    heard = [...e.results].map(r => r[0].transcript.trim()).join(" ");
+    $("text").value = heard;
+    clearTimeout(silence);
+    silence = setTimeout(() => listener?.stop(), PAUSE);
+  };
+  listener.onerror = e => { problem = e.error; };
+  listener.onend = () => {
+    clearTimeout(silence);
+    listener = null;
+    $("mic").classList.remove("on");
+    $("text").placeholder = "What would you like to eat?";
+    $("text").value = "";
+    if (heard.trim()) send(heard, true);
+    else if (problem !== "aborted") voiceNote(VOICE_PROBLEMS[problem] || "I didn't catch that. Please try again. " + problem);
+  };
+  try { listener.start(); } catch { listener = null; return voiceNote("The microphone couldn't start. Please refresh the page."); }
+  $("mic").classList.add("on");
+  $("text").placeholder = "Listening… speak now";
 };
 
 // ---------- Cart and orders panel ----------

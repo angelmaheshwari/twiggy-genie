@@ -16,6 +16,7 @@ def talk(*messages):
 @pytest.mark.parametrize("answer, allowed", [
     ("yes", True), ("Yes, place the order", True), ("haan kar do", True), ("ok go ahead", True),
     ("no", False), ("yes but make it two", False), ("what's in it?", False), ("nahi", False),
+    ("हाँ कर दो", True), ("नहीं", False),
 ])
 def test_order_needs_a_clear_yes(answer, allowed):
     messages = talk(("user", "biryani"), ("tool", PREVIEW), ("assistant", "Place it?"), ("user", answer))
@@ -67,6 +68,7 @@ def test_busy_model_gives_a_clear_message(monkeypatch):
 @pytest.mark.parametrize("text, limit", [
     ("something spicy under ₹300 that arrives in 30 minutes", 300),
     ("kuch meetha khilao under ₹200", 200), ("300 ke andar kuch teekha", 300),
+    ("200 रुपये के अंदर कुछ मीठा", 200), ("300 से कम में कुछ तीखा", 300), ("30 मिनट में कुछ लाओ", None),
     ("dinner below Rs. 1,200", 1200), ("a dessert under 150", 150),
     ("something within 30 minutes", None), ("under 45 min please", None),
     ("order 10 paneer biryanis", None), ("make it two", None),
