@@ -81,6 +81,18 @@ is mildly annoyed but not harmed.
 - **Two models.** If one is out of free requests, Genie switches to the other.
 - **One loop, no agent framework.** It is short enough to read and explain in full.
 
+## What the first eval run found
+
+The first run passed 24 of 26 with no constraint violations. Both failures were "chicken biryani for two".
+
+- **#22: the user could never order.** The food cost ₹572 with a ₹500 budget, so it needed a second yes.
+  The model set `accept_warnings` on the first yes. Our check refused, but its message didn't contain the
+  words the next check looks for, so the second yes was refused too, in a loop. Now that refusal counts as
+  the first ask, and the model must talk to the user after it instead of retrying. Two guardrails were each
+  right alone and wrong together, which only an end-to-end test could show.
+- **#15: a dish nobody asked for.** Delhi has no biryani. Genie said so, but put Butter Chicken in the cart
+  before the user agreed. Search results now tell the model to suggest an alternative and wait.
+
 ## With more time
 
 - Real addresses turned into coordinates, instead of the city centre.

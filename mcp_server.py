@@ -190,13 +190,15 @@ async def search_restaurants(
             message = "Every dish listed fits the user's profile. No need to search again."
         elif found:
             message = (f"No dish in {user['city']} is called '{query}'. These restaurants only "
-                       f"have it in their name. Cuisines available here: {here}.")
+                       f"have it in their name. Cuisines available here: {here}. Tell the user, suggest "
+                       "one alternative, and don't add it until they agree.")
         elif closed := catalog.closed_match(user["city"], query):
             message = f"{closed} is closed. Offer the user something else."
         else:
             message = (f"Nothing in {user['city']} matches this and the user's diet and allergies. "
                        f"Cuisines available here: {here}. Tell the user and offer one of these, "
-                       "or a change to one limit.")
+                       "or a change to one limit."
+                       + (" Don't add a different dish until they agree." if query else ""))
         return {"restaurants": found, "message": message}
     return SearchResults(**await run(search))
 

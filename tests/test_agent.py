@@ -31,8 +31,10 @@ def test_cannot_preview_and_place_in_one_turn():
 def test_warnings_must_be_asked_twice():
     messages = talk(("user", "party food"), ("tool", PREVIEW), ("user", "yes"))
     arguments = {"confirmation_id": "CONF-1", "accept_warnings": True}
-    assert "twice" in agent.order_problem(messages, arguments)
-    refused = json.dumps({"error": "Ask the user to confirm again: ₹3000", "confirmation_id": "CONF-1"})
+    problem = agent.order_problem(messages, arguments)
+    assert "confirm again" in problem
+    # Our own refusal must count as the first ask, or the user could never order (eval #22)
+    refused = json.dumps({"error": problem, "confirmation_id": "CONF-1"})
     messages += talk(("tool", refused), ("assistant", "Sure?"), ("user", "yes"))
     assert agent.order_problem(messages, arguments) is None
 
