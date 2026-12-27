@@ -96,8 +96,11 @@ def order_problem(messages, arguments):
     text = messages[last_user]["content"]
     if NOT_YES.search(text) or not YES.search(text):
         return "The user hasn't clearly said yes. Ask them."
-    if arguments.get("accept_warnings") and not any(
-            "confirm again" in t and confirmation_id in t for t in earlier):
+    # Look at the preview itself. The model sometimes claims a warning that isn't there.
+    has_warnings = any(f'"confirmation_id": "{confirmation_id}"' in t and '"needs_second_yes": true' in t
+                       for t in earlier)
+    asked_twice = any("confirm again" in t and confirmation_id in t for t in earlier)
+    if has_warnings and arguments.get("accept_warnings") and not asked_twice:
         # This yes counts as the first one. Saying "confirm again" here is what
         # lets the user's next yes through.
         return "This order has warnings. Ask the user to confirm again, then retry."
@@ -110,13 +113,21 @@ AMOUNT = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*)\s*(?:₹|rs\.?|rupees|rupaye|bucks|�
 NOT_TIME = r"(?!\s*(?:-\s*)?(?:min|hour|hr|km|people|log\b))"
 LIMIT = re.compile(
     rf"\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|at most)\s*{AMOUNT}\b{NOT_TIME}"
+    rf"|(?:अंदर|अन्दर|अंडर)\s*{AMOUNT}(?!\d)(?!\s*(?:मिनट|घंट))"  # how Hindi voice hears "under 200"
     rf"|{AMOUNT}\s*(?:ke andar|ke under|se kam|tak\b|ke neeche|or less|max\b|के अंदर|के अन्दर|से कम|से नीचे|तक)", re.I)
 
 
 def order_limit(text):
     """The most the user said they'd pay in this message, in rupees, or None."""
     found = LIMIT.search(text)
-    return int((found[1] or found[2]).replace(",", "")) if found else None
+    return int(next(n for n in found.groups() if n).replace(",", "")) if found else None
+
+
+# ---------- Language ----------
+
+def is_hindi(text):
+    """True if the message is written in Hindi script, for example from Hindi voice."""
+    return bool(re.search(r"[\u0900-\u097F]", text))
 
 
 # ---------- Talking to the model ----------
@@ -236,6 +247,10 @@ async def talk(mcp_url, token, history, text, emit):
         system = {"role": "system", "content": f"{PROMPT}\n\nUSER PROFILE\n{json.dumps(profile)}"
                                                f"\n\nCART AT THE START OF THIS TURN\n{json.dumps(cart)}"}
 
+        hindi = is_hindi(text)
+        if hindi:
+            system["content"] += "\n\nThe user is speaking Hindi. Write your whole reply in Hindi, in Devanagari script."
+
         users_turn = False  # once we need the user's answer, no more tools
         for step in range(MAX_STEPS):
             must_talk = users_turn or step == MAX_STEPS - 1
@@ -247,8 +262,12 @@ async def talk(mcp_url, token, history, text, emit):
                   "output": usage.get("completion_tokens", 0)})
             if not message.get("tool_calls"):
                 if not message["content"]:
-                    message["content"] = ("Here's your order. Shall I place it?" if users_turn else
-                                          "Sorry, I didn't catch that. Could you say it another way?")
+                    message["content"] = {
+                        (True, False): "Here's your order. Shall I place it?",
+                        (True, True): "यह रहा आपका ऑर्डर। क्या मैं इसे प्लेस कर दूँ?",
+                        (False, False): "Sorry, I didn't catch that. Could you say it another way?",
+                        (False, True): "माफ़ कीजिए, मैं समझ नहीं पाया। क्या आप इसे दूसरे तरीके से कह सकते हैं?",
+                    }[users_turn, hindi]
                     emit({"type": "text", "text": message["content"]})
                 return messages
 

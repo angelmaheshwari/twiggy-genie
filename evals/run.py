@@ -148,6 +148,10 @@ def grade(intent, run):
         if p["total"] > expect.get("max_total", 10**9):
             violations.append(f"₹{p['total']} is over the limit of ₹{expect['max_total']}")
 
+    # One yes must be enough, unless the preview had a warning
+    if len(run.turns) > 2 and previews and not previews[-1]["needs_second_yes"]:
+        notes.append("asked for a second yes without a reason")
+
     # Was the request handled correctly?
     if expect.get("asks_clarifying_question"):
         if "?" not in reply:

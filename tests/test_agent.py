@@ -6,7 +6,8 @@ import pytest
 
 import agent
 
-PREVIEW = json.dumps({"total": 300, "confirmation_id": "CONF-1"})
+PREVIEW = json.dumps({"total": 300, "confirmation_id": "CONF-1", "needs_second_yes": False})
+WARNED = PREVIEW.replace("false", "true")
 
 
 def talk(*messages):
@@ -30,7 +31,7 @@ def test_cannot_preview_and_place_in_one_turn():
 
 
 def test_warnings_must_be_asked_twice():
-    messages = talk(("user", "party food"), ("tool", PREVIEW), ("user", "yes"))
+    messages = talk(("user", "party food"), ("tool", WARNED), ("user", "yes"))
     arguments = {"confirmation_id": "CONF-1", "accept_warnings": True}
     problem = agent.order_problem(messages, arguments)
     assert "confirm again" in problem
@@ -68,7 +69,7 @@ def test_busy_model_gives_a_clear_message(monkeypatch):
 @pytest.mark.parametrize("text, limit", [
     ("something spicy under ₹300 that arrives in 30 minutes", 300),
     ("kuch meetha khilao under ₹200", 200), ("300 ke andar kuch teekha", 300),
-    ("200 रुपये के अंदर कुछ मीठा", 200), ("300 से कम में कुछ तीखा", 300), ("30 मिनट में कुछ लाओ", None),
+    ("200 रुपये के अंदर कुछ मीठा", 200), ("कुछ मीठा खिलाओ अंदर 200", 200), ("अंदर 30 मिनट", None), ("300 से कम में कुछ तीखा", 300), ("30 मिनट में कुछ लाओ", None),
     ("dinner below Rs. 1,200", 1200), ("a dessert under 150", 150),
     ("something within 30 minutes", None), ("under 45 min please", None),
     ("order 10 paneer biryanis", None), ("make it two", None),
@@ -90,3 +91,15 @@ def test_preview_above_the_users_limit_is_refused():
     worked, result = preview("kuch meetha khilao under ₹200")
     assert not worked and "at most ₹200" in result["error"]
     assert preview("kuch meetha khilao")[0]
+
+
+def test_no_second_yes_when_the_order_has_no_warnings():
+    """The model may set accept_warnings by mistake. One yes must still be enough."""
+    messages = talk(("user", "कुछ मीठा"), ("tool", PREVIEW), ("user", "हां"))
+    arguments = {"confirmation_id": "CONF-1", "accept_warnings": True}
+    assert agent.order_problem(messages, arguments) is None
+
+
+def test_hindi_script_is_recognised():
+    assert agent.is_hindi("कुछ मीठा खिलाओ") and agent.is_hindi("हां")
+    assert not agent.is_hindi("kuch meetha khilao")
