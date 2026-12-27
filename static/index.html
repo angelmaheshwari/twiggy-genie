@@ -285,10 +285,7 @@ async function send(text, spoken = false) {
     }
   } catch { add(el("div", "error", "The connection dropped. Please try again.")); }
   finally { thinking.remove(); busy = false; scroll(); }
-  if (spoken && said && window.speechSynthesis) {
-    const voice = new SpeechSynthesisUtterance(said.replaceAll("₹", "rupees "));
-    voice.lang = /[\u0900-\u097F]/.test(said) ? "hi-IN" : "en-IN"; speechSynthesis.speak(voice);
-  }
+  if (spoken) speak(said);
 }
 
 $("send").onsubmit = event => {
@@ -306,6 +303,27 @@ const VOICE_PROBLEMS = {
   "audio-capture": "No microphone was found. Check your computer's sound settings.",
   "network": "The browser's speech service can't be reached. Check your internet, or type instead.",
   "no-speech": "I didn't hear anything. Press the mic and speak straight away." };
+// Read a reply aloud. Chrome cuts off long speech, so say one sentence at a time.
+let speaking = [];   // kept here because Chrome can stop speech it thinks is unused
+
+function speak(text) {
+  if (!text || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const lang = /[\u0900-\u097F]/.test(text) ? "hi-IN" : "en-IN";
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.replace("_", "-") === lang);
+  const voice = voices.find(v => v.localService) || voices[0];   // built-in voices are steadier
+  const clean = text.replace(/₹\s*([\d,]+)/g, lang === "hi-IN" ? "$1 रुपये" : "$1 rupees")
+                    .replace(/\(?ORD-\w+\)?/g, lang === "hi-IN" ? "स्क्रीन पर" : "on your screen").replace(/[*_#\p{Extended_Pictographic}]/gu, "");
+  speaking = clean.split(/(?<=[.!?।])\s+|\n+/).map(t => t.trim()).filter(t => /[\p{L}\d]/u.test(t)).map(t => {
+    const part = new SpeechSynthesisUtterance(t);
+    part.lang = lang;
+    if (voice) part.voice = voice;
+    return part;
+  });
+  speaking.forEach(part => speechSynthesis.speak(part));
+}
+window.speechSynthesis?.getVoices();   // asks Chrome to load its voices early
+
 const PAUSE = 2000;   // milliseconds of silence that mean "I've finished"
 let listener = null;
 
