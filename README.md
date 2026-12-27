@@ -16,6 +16,13 @@ There are three parts, in one Python app:
 
 How it fits together, and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Bonus features
+
+- **Hinglish:** "kuch meetha khilao under ₹200" works, and Genie replies in Hinglish.
+- **Voice:** in Chrome, press the mic and speak. Choose EN or हिं first, because the browser listens for one
+  language at a time. Genie reads its reply aloud, and answers Hindi in Hinglish.
+- **Visible steps:** replies stream in, and every tool call can be opened to see its result.
+
 ## Get a test token
 
 ```bash
@@ -32,7 +39,7 @@ This creates a new user and returns `{"token": "..."}`. Send it as `Authorizatio
 
 ## Connect an MCP client
 
-**MCP Inspector:** run `npx @modelcontextprotocol/inspector`, choose *Streamable HTTP*, enter the
+**MCP Inspector:** run `npx @modelcontextprotocol/inspector@latest`, choose *Streamable HTTP*, enter the
 endpoint above, and add an `Authorization` header with the value `Bearer <token>`.
 
 **Cursor:** add this to `mcp.json`:
@@ -74,9 +81,9 @@ python evals/run.py --url https://twiggy-genie-yxw2.onrender.com
 | Intents run | 26 |
 | Task success | 26/26 (100%) |
 | Constraint violations | 0 |
-| Average tool calls per intent | 3.0 |
-| Reply time | median 4.8s, slowest 13.8s |
-| Model cost per intent | $0.0052 at paid prices (we use the free tier) |
+| Average tool calls per intent | 2.8 |
+| Reply time | median 5.1s, slowest 17.3s |
+| Model cost per intent | $0.0046 at paid prices (we use the free tier) |
 
 | # | Request | Result | Notes |
 |---|---|---|---|
@@ -107,6 +114,18 @@ python evals/run.py --url https://twiggy-genie-yxw2.onrender.com
 | 25 | make it two | pass |  |
 | 26 | egg fried rice please | pass |  |
 <!-- evals end -->
+
+The first run passed 24 of 26. Both failures were real bugs, explained in
+[ARCHITECTURE.md](ARCHITECTURE.md#what-the-first-eval-run-found). Testing by hand then found one more that the
+evals had missed, so we made the grading stricter. The table above is a full rerun after all of that.
+
+Good to know when reading the score:
+
+- Some requests can't be met. Delhi and Pune have no biryani in the dataset, for example. Those pass only
+  if Genie says so and doesn't order something else.
+- For the same reason, "10 paneer biryanis" (Pune) never reaches ₹2,000. That rule is covered by
+  `tests/test_orders.py` and `tests/test_mcp.py` instead.
+- The model can vary between runs, and some of the 26 requests repeat with different users and cities.
 
 Full conversations are in `evals/results.json`.
 

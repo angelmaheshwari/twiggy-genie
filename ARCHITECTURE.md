@@ -93,6 +93,10 @@ The first run passed 24 of 26 with no constraint violations. Both failures were 
 - **#15: a dish nobody asked for.** Delhi has no biryani. Genie said so, but put Butter Chicken in the cart
   before the user agreed. Search results now tell the model to suggest an alternative and wait.
 
+Testing by hand found a third problem the evals had missed: a ₹187 order with no warning needed two yeses. The
+model claimed a warning had been accepted, and `order_problem` believed it instead of reading the preview. It now
+reads the preview, and the evals fail Genie if it asks twice without a reason.
+
 ## With more time
 
 - Real addresses turned into coordinates, instead of the city centre.
